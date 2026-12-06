@@ -30,7 +30,7 @@ function igualConstante(a: string, b: string): boolean {
 }
 
 function autorizado(req: Request, env: Env): boolean {
-  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "");
   return !!env.ADMIN_KEY && igualConstante(token, env.ADMIN_KEY);
 }
 
@@ -60,6 +60,18 @@ async function listar(url: URL, env: Env): Promise<Response> {
   return json(results, 200, { "cache-control": "public, max-age=300" });
 }
 
+async function listarServicos(url: URL, env: Env): Promise<Response> {
+  const region = url.searchParams.get("regiao") ?? "BR";
+  const { results } = await env.DB
+    .prepare(
+      "SELECT id, nome, url, regiao, categoria, modo_integracao, nota_audio, status " +
+      "FROM servicos WHERE status = 'ativo' AND (regiao = ? OR regiao = 'GLOBAL') ORDER BY nome",
+    )
+    .bind(region)
+    .all();
+  return json(results, 200, { "cache-control": "public, max-age=300" });
+}
+
 async function detalhe(id: string, env: Env): Promise<Response> {
   const row = await env.DB
     .prepare(`SELECT ${CAMPOS_PUBLICOS} FROM addons WHERE id = ? AND status = 'verificado'`)
@@ -69,15 +81,13 @@ async function detalhe(id: string, env: Env): Promise<Response> {
 
 async function admin(req: Request, url: URL, env: Env): Promise<Response> {
   if (!autorizado(req, env)) return erro(401, "não autorizado");
-  const partes = url.pathname.split("/").filter(Boolean); // admin, addons, [id], [acao]
+  const partes = url.pathname.split("/").filter(Boolean);
 
-  // Lista tudo (qualquer status)
   if (req.method === "GET" && partes.length === 2) {
     const { results } = await env.DB.prepare("SELECT * FROM addons ORDER BY atualizado_em DESC").all();
     return json(results);
   }
 
-  // Cadastra/atualiza. Sempre entra como 'pendente' até ser aprovado manualmente.
   if (req.method === "POST" && partes.length === 2) {
     const v = validar(await req.json().catch(() => null));
     if (typeof v === "string") return erro(400, v);
@@ -91,7 +101,6 @@ async function admin(req: Request, url: URL, env: Env): Promise<Response> {
     return json({ ok: true, id: v.id, status: "pendente" }, 201);
   }
 
-  // Aprovar / suspender: POST /admin/addons/:id/aprovar | /suspender
   if (req.method === "POST" && partes.length === 4) {
     const [, , id, acao] = partes;
     const novo = acao === "aprovar" ? "verificado" : acao === "suspender" ? "suspenso" : null;
@@ -136,9 +145,12 @@ export default {
     try {
       if (url.pathname.startsWith("/admin/")) return await admin(req, url, env);
       if (req.method === "GET" && url.pathname === "/addons") return await listar(url, env);
-      const m = url.pathname.match(/^\/addons\/([a-z0-9-]+)$/);
+      if (req.method === "GET" && url.pathname === "/servicos") return await listarServicos(url, env);
+      const m = url.pathname.match(/^\\/addons\\/([a-z0-9-]+)$/);
       if (req.method === "GET" && m) return await detalhe(m[1], env);
-      if (req.method === "GET" && url.pathname === "/") return json({ servico: "Diamond Plus Server", ok: true });
+      if (req.method === "GET" && url.pathname === "/") {
+        return json({ servico: "Diamond Plus Server", ok: true, rotas: ["/addons", "/servicos"] });
+      }
       return erro(404, "rota não encontrada");
     } catch (e) {
       console.error(e);
