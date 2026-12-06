@@ -9,6 +9,9 @@ Servidor de metadados para addons verificados e diretório de serviços oficiais
     npx wrangler secret put ADMIN_KEY        # chave do painel admin
     npm run deploy
 
+Para um banco já existente, aplique primeiro a migration:
+    npx wrangler d1 execute diamond-plus --remote --file=migrations/0002_servicos.sql
+
 ## Rotas públicas
     GET /addons?categoria=&idioma=           # só addons com status = verificado
     GET /addons/:id
